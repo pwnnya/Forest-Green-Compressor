@@ -9,7 +9,7 @@ on:
 
 jobs:
   build-macos:
-    name: macOS Universal Binary (arm64 + x86_64)
+    name: macOS Universal Binary & 1-Click Installer
     runs-on: macos-latest
 
     steps:
@@ -79,22 +79,33 @@ jobs:
           auval -v aufx FgCp GmAu | tee auval_validation.log
           grep -q "AU VALIDATION SUCCEEDED" auval_validation.log
 
-      - name: Package Signed Universal Bundles (.zip)
+          # Clean temporary user copy before E2E testing the .pkg installer
+          rm -rf "$USER_AU_DIR/Forest Green Compressor.component"
+
+      - name: Build 1-Click macOS Installer (.pkg & .command) and E2E Test
         run: |
           set -euo pipefail
 
-          STAGE_DIR="dist/ForestGreenCompressor-macOS-Universal"
-          mkdir -p "$STAGE_DIR"
+          sed -i '' $'s/\r$//' Installer/build-macos-installer.sh
+          chmod 755 Installer/build-macos-installer.sh
 
-          cp -R "build/ForestGreenCompressor_artefacts/Release/AU/Forest Green Compressor.component" "$STAGE_DIR/"
-          cp -R "build/ForestGreenCompressor_artefacts/Release/VST3/Forest Green Compressor.vst3" "$STAGE_DIR/"
-          cp "README.md" "$STAGE_DIR/"
-          cp "auval_validation.log" "$STAGE_DIR/"
+          STAGE_DIR="dist/ForestGreenCompressor-macOS-Universal"
+          ./Installer/build-macos-installer.sh \
+            "build/ForestGreenCompressor_artefacts/Release/AU/Forest Green Compressor.component" \
+            "build/ForestGreenCompressor_artefacts/Release/VST3/Forest Green Compressor.vst3" \
+            "$STAGE_DIR"
+
+          cp "auval_validation.log" "$STAGE_DIR/Plugins/auval_validation.log"
+
+          echo "=== End-to-End Testing Generated .pkg Installer ==="
+          sudo installer -verboseR -pkg "$STAGE_DIR/一键安装 Forest Green Compressor.pkg" -target /
+          test -d "/Library/Audio/Plug-Ins/Components/Forest Green Compressor.component"
+          test -d "/Library/Audio/Plug-Ins/VST3/Forest Green Compressor.vst3"
 
           ditto -c -k --sequesterRsrc --keepParent "$STAGE_DIR" "ForestGreenCompressor-macOS-Universal.zip"
           ls -lh "ForestGreenCompressor-macOS-Universal.zip"
 
-      - name: Upload macOS Plugin Artifact
+      - name: Upload macOS 1-Click Installer Artifact
         uses: actions/upload-artifact@v4
         with:
           name: ForestGreenCompressor-macOS-Universal

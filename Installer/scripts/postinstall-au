@@ -1,0 +1,25 @@
+#!/bin/bash
+set -e
+
+TARGET_AU="/Library/Audio/Plug-Ins/Components/Forest Green Compressor.component"
+
+if [ -d "$TARGET_AU" ]; then
+    chown -R root:wheel "$TARGET_AU" || true
+    chmod -R 755 "$TARGET_AU" || true
+    xattr -cr "$TARGET_AU" 2>/dev/null || true
+    codesign --force --deep -s - "$TARGET_AU" 2>/dev/null || true
+fi
+
+# Also clean any quarantined duplicate in the console user's personal Components folder so Logic Pro never conflicts
+CONSOLE_USER=$(stat -f "%Su" /dev/console 2>/dev/null || true)
+if [ -n "$CONSOLE_USER" ] && [ "$CONSOLE_USER" != "root" ]; then
+    USER_HOME=$(dscl . -read "/Users/$CONSOLE_USER" NFSHomeDirectory 2>/dev/null | awk '{print $2}' || true)
+    if [ -n "$USER_HOME" ] && [ -d "$USER_HOME/Library/Audio/Plug-Ins/Components/Forest Green Compressor.component" ]; then
+        xattr -cr "$USER_HOME/Library/Audio/Plug-Ins/Components/Forest Green Compressor.component" 2>/dev/null || true
+    fi
+fi
+
+# Refresh macOS AudioComponentRegistrar so Logic Pro sees the plugin immediately
+killall -9 AudioComponentRegistrar 2>/dev/null || true
+
+exit 0

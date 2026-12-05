@@ -1,0 +1,13 @@
+#!/bin/bash
+set -e
+
+TARGET_VST3="/Library/Audio/Plug-Ins/VST3/Forest Green Compressor.vst3"
+
+if [ -d "$TARGET_VST3" ]; then
+    chown -R root:wheel "$TARGET_VST3" || true
+    chmod -R 755 "$TARGET_VST3" || true
+    xattr -cr "$TARGET_VST3" 2>/dev/null || true
+    codesign --force --deep -s - "$TARGET_VST3" 2>/dev/null || true
+fi
+
+exit 0
