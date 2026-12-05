@@ -1,0 +1,103 @@
+name: Build macOS Universal Plugins (AU & VST3)
+
+on:
+  push:
+    branches: [ "**" ]
+    tags: [ "v*" ]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build-macos:
+    name: macOS Universal Binary (arm64 + x86_64)
+    runs-on: macos-14
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Configure CMake (Universal Binary Release)
+        run: |
+          cmake -B build \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0 \
+            -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
+
+      - name: Build AU & VST3 Plugins
+        run: |
+          cmake --build build --config Release --parallel $(sysctl -n hw.logicalcpu)
+
+      - name: Verify Universal Binary Slices & Ad-hoc Code Sign
+        run: |
+          set -euo pipefail
+
+          AU_BUNDLE="build/ForestGreenCompressor_artefacts/Release/AU/Forest Green Compressor.component"
+          VST3_BUNDLE="build/ForestGreenCompressor_artefacts/Release/VST3/Forest Green Compressor.vst3"
+
+          if [ ! -d "$AU_BUNDLE" ]; then
+            echo "Error: AU bundle not found at $AU_BUNDLE"
+            exit 1
+          fi
+          if [ ! -d "$VST3_BUNDLE" ]; then
+            echo "Error: VST3 bundle not found at $VST3_BUNDLE"
+            exit 1
+          fi
+
+          echo "=== Checking Universal Binary Architectures (arm64 + x86_64) ==="
+          AU_ARCHS=$(lipo -archs "$AU_BUNDLE/Contents/MacOS/Forest Green Compressor")
+          VST3_ARCHS=$(lipo -archs "$VST3_BUNDLE/Contents/MacOS/Forest Green Compressor")
+          echo "AU architectures:   $AU_ARCHS"
+          echo "VST3 architectures: $VST3_ARCHS"
+
+          echo "$AU_ARCHS"   | grep -q "arm64" && echo "$AU_ARCHS"   | grep -q "x86_64"
+          echo "$VST3_ARCHS" | grep -q "arm64" && echo "$VST3_ARCHS" | grep -q "x86_64"
+
+          echo "=== Applying Ad-hoc Code Signature ==="
+          codesign --force --deep -s - "$AU_BUNDLE"
+          codesign --force --deep -s - "$VST3_BUNDLE"
+
+          codesign --verify --deep --strict --verbose=2 "$AU_BUNDLE"
+          codesign --verify --deep --strict --verbose=2 "$VST3_BUNDLE"
+
+      - name: Install & Run Logic Pro AU Validation (auval)
+        run: |
+          set -euo pipefail
+
+          AU_BUNDLE="build/ForestGreenCompressor_artefacts/Release/AU/Forest Green Compressor.component"
+          USER_AU_DIR="$HOME/Library/Audio/Plug-Ins/Components"
+
+          mkdir -p "$USER_AU_DIR"
+          rm -rf "$USER_AU_DIR/Forest Green Compressor.component"
+          cp -R "$AU_BUNDLE" "$USER_AU_DIR/"
+
+          # Refresh macOS AudioComponentRegistrar so the new AU component is indexed immediately
+          killall -9 AudioComponentRegistrar 2>/dev/null || true
+          sleep 2
+          auval -a || true
+
+          echo "=== Running auval -v aufx FgCp GmAu ==="
+          auval -v aufx FgCp GmAu | tee auval_validation.log
+          grep -q "AU VALIDATION SUCCEEDED" auval_validation.log
+
+      - name: Package Signed Universal Bundles (.zip)
+        run: |
+          set -euo pipefail
+
+          STAGE_DIR="dist/ForestGreenCompressor-macOS-Universal"
+          mkdir -p "$STAGE_DIR"
+
+          cp -R "build/ForestGreenCompressor_artefacts/Release/AU/Forest Green Compressor.component" "$STAGE_DIR/"
+          cp -R "build/ForestGreenCompressor_artefacts/Release/VST3/Forest Green Compressor.vst3" "$STAGE_DIR/"
+          cp "README.md" "$STAGE_DIR/"
+          cp "auval_validation.log" "$STAGE_DIR/"
+
+          ditto -c -k --sequesterRsrc --keepParent "$STAGE_DIR" "ForestGreenCompressor-macOS-Universal.zip"
+          ls -lh "ForestGreenCompressor-macOS-Universal.zip"
+
+      - name: Upload macOS Plugin Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ForestGreenCompressor-macOS-Universal
+          path: ForestGreenCompressor-macOS-Universal.zip
+          if-no-files-found: error
+          retention-days: 90

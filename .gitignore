@@ -1,0 +1,18 @@
+# Build directories
+build/
+cmake-build-*/
+out/
+dist/
+
+# macOS / OS metadata
+.DS_Store
+*.dSYM/
+*.zip
+
+# IDE files
+.vscode/
+.idea/
+*.xcodeproj/
+*.xcworkspace/
+*.sln
+*.vcxproj*
